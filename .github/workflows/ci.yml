@@ -1,0 +1,35 @@
+# Build + Jest suite on every push and pull request.
+#
+# SpecGuard reporting is deliberately absent: the specguard-ts Jest adapter is a later slice of
+# that client's build plan (only the node:test reporter ships today). When it lands, add the
+# guarded reporter step the node:test repositories use in their ci.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Run the suite
+        run: npm test
