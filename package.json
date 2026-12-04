@@ -1,6 +1,6 @@
 {
   "name": "yatfa-mcp",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "main": "dist/index.js",
   "bin": {
     "yatfa-mcp": "dist/index.js"
