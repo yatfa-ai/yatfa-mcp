@@ -123,6 +123,52 @@ describe('MCP Tools (Dynamic Loader)', () => {
             expect(JSON.parse(result.content[0].text)).toEqual(mockTicket);
         });
 
+        it('forwards the ignored_params notice as a second content item (YATFA-20473)', async () => {
+            (api.post as jest.Mock).mockResolvedValue({
+                data: { result: { records: [] }, ignored_params: ['statuss'] }
+            });
+
+            const result = await executeToolWrapper('list_tickets', { statuss: 'todo' });
+
+            expect(result.content).toHaveLength(2);
+            expect(JSON.parse(result.content[0].text)).toEqual({ records: [] });
+            expect(result.content[1]).toEqual({
+                type: 'text',
+                text: 'Not declared by this tool (ignored): statuss.'
+            });
+        });
+
+        it('renders a capped ignored_params list the way the server does', async () => {
+            (api.post as jest.Mock).mockResolvedValue({
+                data: { result: {}, ignored_params: ['aaa', 'bbb', 'and 2 more'] }
+            });
+
+            const result = await executeToolWrapper('list_tickets', {});
+
+            expect(result.content[1].text).toBe(
+                'Not declared by this tool (ignored): aaa, bbb (and 2 more).'
+            );
+        });
+
+        it('returns a single content item when nothing was ignored (control)', async () => {
+            (api.post as jest.Mock).mockResolvedValue({ data: { result: { ok: true } } });
+
+            const result = await executeToolWrapper('list_tickets', { status: 'todo' });
+
+            expect(result.content).toHaveLength(1);
+            expect((result as any).isError).toBeUndefined();
+        });
+
+        it('ignores an empty or malformed ignored_params', async () => {
+            for (const ignored_params of [[], 'statuss', null, ['and 3 more']]) {
+                (api.post as jest.Mock).mockResolvedValue({ data: { result: {}, ignored_params } });
+
+                const result = await executeToolWrapper('list_tickets', {});
+
+                expect(result.content).toHaveLength(1);
+            }
+        });
+
         it('handles tool execution errors', async () => {
             const error = new Error('Network Error');
             (api.post as jest.Mock).mockRejectedValue(error);

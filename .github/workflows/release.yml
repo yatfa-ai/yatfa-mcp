@@ -1,0 +1,163 @@
+# Release yatfa-mcp to npm. Triggered manually from the Actions UI ("Run
+# workflow" button) — no tags, no push triggers. Click → build → run the suite →
+# bump patch version → publish to npm → publish a GitHub Release.
+#
+# Mirrors yatfa-ai/specguard-mcp's release workflow, including its reasons:
+# one-click workflow_dispatch, patch bump by script/bump-version.sh,
+# github-actions[bot] commit, assets on the vX.Y.Z tag, and the suite BEFORE the
+# bump because a published version number is not recoverable.
+#
+# **There is no npm token here.** Authentication is npm Trusted Publishing
+# (OIDC): GitHub Actions mints a short-lived identity token from the
+# `id-token: write` permission below, and npm trades it for publish rights
+# because the package's Trusted Publisher config names this repository and this
+# workflow filename. Nothing is stored in repo or org secrets, so nothing can
+# leak from them; classic npm tokens were removed by the registry in December
+# 2025 and granular write tokens expire every 90 days.
+#
+# ONE-TIME HUMAN STEP, and it is the one thing this file cannot do for itself
+# (YATFA-20473). npm's Trusted Publisher config lives on a PACKAGE's settings
+# page — https://www.npmjs.com/package/yatfa-mcp/access — and it must be filled
+# in by a maintainer of the package once:
+#
+#   Organization or user: yatfa-ai     Repository: yatfa-mcp
+#   Workflow filename:    release.yml  Environment: (blank)
+#
+# Every field is case-sensitive and npm does not validate it when saved. Unlike
+# specguard-mcp — which had to publish 0.1.0 by hand because that settings page
+# does not exist until the package does — yatfa-mcp was already published
+# manually (1.0.4), so the page exists and OIDC can carry every release from
+# 1.0.5 onward. No hand publish is needed again.
+#
+# The package is owned by the npm organization (maintainer `yatfa-admin`), not by
+# a personal account: access is inherited by the org rather than resting on one
+# person. That is independent of this workflow's authentication — ownership says
+# WHO may edit the Trusted Publisher config, OIDC is what actually publishes.
+# The package name stayed unscoped on purpose, so `setup-agent`'s per-boot
+# `npm install yatfa-mcp` (yatfa-agent internal/agentboot/mcpconfig.go) needs no
+# change.
+#
+# If this workflow ever fails with ENEEDAUTH or a 404 that reads like the
+# package is missing, suspect that config — not a missing token.
+#
+# Provenance is attached automatically: on GitHub Actions over OIDC with a
+# public repo and a public package, npm signs the publish without
+# `--provenance`. 1.0.4 and earlier have no attestation; a local publish cannot
+# produce one, and it cannot be added retroactively.
+name: Release (Bump Version & Publish to npm)
+
+on:
+  workflow_dispatch:        # one-click from Actions UI; no inputs needed
+
+permissions:
+  contents: write           # bump commit + vX.Y.Z tag + GitHub Release
+  id-token: write           # the whole authentication story — see the header
+
+jobs:
+  release:
+    name: Test, bump, publish
+    runs-on: ubuntu-latest  # self-hosted runners cannot use trusted publishing
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0      # full history for the rebase-and-push, and tags
+                              # so bump-version.sh's tag-reuse check is real
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'          # LTS, and above the 22.14 OIDC floor
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+
+      - name: Ensure npm supports trusted publishing
+        # Trusted publishing needs npm >= 11.5.1. Node 24 ships an 11.x that may
+        # predate it, and an npm too old to speak OIDC does not say so — it fails
+        # with a 404 or ENEEDAUTH that reads like a missing package or a missing
+        # login (npm/cli#9088). Upgrading unconditionally is cheaper than
+        # debugging that error later, from the far side of a committed bump.
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `tsc` with no --noEmit: this doubles as the typecheck (the package has no
+      # separate typecheck script) and produces the dist/ that gets published.
+      - name: Build
+        run: npm run build
+
+      # Before the bump on purpose: see the header. This is the last point at
+      # which failing is free.
+      - name: Run the suite
+        run: npm test
+
+      - name: Verify the tarball packs
+        # There is no credential to check for — OIDC either works or it does
+        # not, and it cannot be probed without publishing. What CAN be caught
+        # before the bump is a tarball that would ship empty (package.json
+        # `files: ["dist"]`, and dist/ is gitignored — so a skipped build
+        # publishes nothing usable), so pack it here and show what a consumer
+        # would receive.
+        #
+        # `npm pack`, NOT `npm publish --dry-run`: the latter is not offline. It
+        # preflights the registry, and since this step runs before the bump it
+        # would be asking about the version that is already published — so it
+        # would fail with "You cannot publish over the previously published
+        # versions" on every release. `npm pack --dry-run` builds the tarball
+        # listing without contacting npm, which is the whole of what this is for.
+        run: npm pack --dry-run
+
+      - name: Configure Git
+        run: |
+          git config --global user.name  "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Bump version (commit + tag + push)
+        id: bump
+        run: |
+          # `npm ci` and the build/test compile leave artefacts behind; show what
+          # the tree looks like before the script's clean-tree check runs, so a
+          # refusal here is diagnosable from the log rather than only
+          # reproducible by re-running.
+          echo "--- git status ---"
+          git status --porcelain
+          echo "------------------"
+          chmod +x script/bump-version.sh
+          ./script/bump-version.sh
+
+      - name: Publish to npm
+        # No NODE_AUTH_TOKEN: the OIDC exchange happens inside npm itself.
+        # --access public because yatfa-mcp is unscoped and public.
+        # dist/ is the one built above; the bump only rewrote package.json and
+        # package-lock.json, so there is nothing to rebuild.
+        run: npm publish --access public
+
+      - name: Pack the tarball for the GitHub Release
+        id: pack
+        run: echo "tarball=$(npm pack --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.bump.outputs.tag }}" \
+            --title "${{ steps.bump.outputs.tag }}" \
+            --notes "Published to npm as \`yatfa-mcp ${{ steps.bump.outputs.version }}\`, with build provenance.
+
+          The stdio bridge every platform-run agent reaches MCP through: \`setup-agent\` installs it unpinned at each container boot, so a new version is picked up on the next boot with no agent-side change.
+
+          \`\`\`yaml
+          extensions:
+            yatfa-worker:
+              type: stdio
+              cmd: node
+              args: [\"\$HOME/yatfa-tools/node_modules/yatfa-mcp/dist/index.js\"]
+              envs:
+                YATFA_API_URL: https://your-host/api/v1
+                YATFA_API_KEY: <agent key>
+          \`\`\`" \
+            "${{ steps.pack.outputs.tarball }}"
