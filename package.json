@@ -1,7 +1,11 @@
 {
   "name": "yatfa-mcp",
-  "version": "1.0.5",
+  "version": "1.0.4",
   "main": "dist/index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yatfa-ai/yatfa-mcp.git"
+  },
   "bin": {
     "yatfa-mcp": "dist/index.js"
   },
