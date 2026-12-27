@@ -1,4 +1,4 @@
-import { initializeTools, executeToolWrapper } from '../tools/index';
+import { initializeTools, refreshTools, tools, executeToolWrapper } from '../tools/index';
 import { api } from '../api';
 
 // Mock the API client
@@ -47,7 +47,7 @@ describe('MCP Tools (Dynamic Loader)', () => {
 
             await initializeTools();
 
-            expect(api.get).toHaveBeenCalledWith('/mcp/tools');
+            expect(api.get).toHaveBeenCalledWith('/mcp/tools', { timeout: undefined });
         });
 
         it('handles tool loading errors gracefully', async () => {
@@ -55,6 +55,23 @@ describe('MCP Tools (Dynamic Loader)', () => {
             (api.get as jest.Mock).mockRejectedValue(error);
 
             await expect(initializeTools()).rejects.toThrow('Rails API unavailable');
+        });
+
+        it('refreshes to the served definitions, and keeps the previous ones when the read fails', async () => {
+            const served = (description: string) => ({
+                data: { tools: [{ name: 'get_ticket', description, parameters: { type: 'object' } }] }
+            });
+            (api.get as jest.Mock).mockResolvedValueOnce(served('long'));
+            await initializeTools();
+
+            (api.get as jest.Mock).mockResolvedValueOnce(served('short'));
+            await refreshTools();
+            expect(tools.map(t => t.description)).toEqual(['short']);
+            expect(api.get).toHaveBeenLastCalledWith('/mcp/tools', { timeout: 15_000 });
+
+            (api.get as jest.Mock).mockRejectedValueOnce(new Error('Rails API unavailable'));
+            await refreshTools();
+            expect(tools.map(t => t.description)).toEqual(['short']);
         });
     });
 

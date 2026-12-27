@@ -2,7 +2,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { tools, initializeTools, executeToolWrapper } from "./tools/index.js";
+import { tools, initializeTools, refreshTools, executeToolWrapper } from "./tools/index.js";
 
 const server = new Server(
     {
@@ -18,6 +18,7 @@ const server = new Server(
 
 // List tools - dynamically loaded from Rails
 server.setRequestHandler(ListToolsRequestSchema, async () => {
+    await refreshTools();
     return {
         tools: tools.map(t => ({
             name: t.name,

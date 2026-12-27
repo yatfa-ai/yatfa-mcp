@@ -48,7 +48,7 @@ agent  ⇄  yatfa-mcp  ⇄  yatfa
         (stdio/MCP)    (HTTP)
 ```
 
-- On start it `GET`s `/mcp/tools` and advertises whatever the platform returns.
+- On start, and again each time the client lists tools, it `GET`s `/mcp/tools` and advertises whatever the platform returns. If a later read fails, it keeps the previous list.
 - Each tool call is `POST`ed to `/mcp/execute`, so authorization and project scoping are
   enforced by yatfa — never by this bridge.
 

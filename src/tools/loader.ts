@@ -2,9 +2,9 @@ import { api } from "../api.js";
 import { Tool } from "@modelcontextprotocol/sdk/types.js";
 
 // Fetch tool definitions dynamically from Rails
-export async function loadTools(): Promise<Tool[]> {
+export async function loadTools(timeoutMs?: number): Promise<Tool[]> {
     try {
-        const response = await api.get('/mcp/tools');
+        const response = await api.get('/mcp/tools', { timeout: timeoutMs });
 
         // Transform Rails format to MCP Tool format
         const tools: Tool[] = response.data.tools.map((railsTool: any) => ({
